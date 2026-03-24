@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>超清 PDF 打印助手</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        body { font-family: "Microsoft YaHei", -apple-system, sans-serif; background: #edeff2; margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; }
+        .card { background: white; padding: 20px; border-radius: 16px; box-shadow: 0 8px 20px rgba(0,0,0,0.08); width: 100%; max-width: 500px; box-sizing: border-box; }
+        h2 { text-align: center; color: #1a1a1a; margin-top: 0; }
+        textarea { width: 100%; height: 80px; border: 2px solid #e0e0e0; border-radius: 10px; padding: 12px; box-sizing: border-box; font-size: 16px; margin-bottom: 15px; }
+        .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+        .control-item { display: flex; flex-direction: column; gap: 8px; }
+        label { font-size: 14px; color: #555; font-weight: bold; }
+        input[type=range] { width: 100%; cursor: pointer; }
+        select, button { padding: 12px; border-radius: 10px; border: 1px solid #ddd; font-size: 15px; background: white; cursor: pointer; }
+        
+        /* 预览/渲染区 */
+        .preview-container { 
+            width: 100%; border: 1px solid #ddd; background: #555; padding: 20px; box-sizing: border-box; 
+            display: flex; justify-content: center; border-radius: 8px; 
+        }
+        #paper-preview { 
+            background: white; width: 210px; height: 297px; 
+            display: flex; align-items: center; justify-content: center;
+            text-align: center; box-sizing: border-box; padding: 20px;
+            white-space: pre-wrap; word-break: break-all; line-height: 1.2;
+        }
+        #paper-preview.landscape { width: 297px; height: 210px; }
+
+        .btn-bold.active { background: #007bff; color: white; border-color: #007bff; }
+        .btn-main { grid-column: span 2; background: #d9534f; color: white; border: none; font-weight: bold; font-size: 18px; margin-top: 10px; padding: 15px; }
+        .btn-main:disabled { background: #ccc; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>📄 超清 PDF 助手</h2>
+    <textarea id="textInput" oninput="updatePreview()">今天休息</textarea>
+
+    <div class="controls">
+        <div class="control-item" style="grid-column: span 2;">
+            <label>字号调节 (10-300): <span id="fontSizeVal">120</span></label>
+            <input type="range" id="fontSizeRange" min="10" max="300" value="120" oninput="updateSizeDisplay()">
+        </div>
+        
+        <div class="control-item">
+            <label>纸张方向</label>
+            <select id="orientation" onchange="updatePreview()">
+                <option value="p">竖向 A4</option>
+                <option value="l" selected>横向 A4</option>
+            </select>
+        </div>
+
+        <button class="btn-bold" id="boldToggle" onclick="toggleBold()">加粗: 关</button>
+        <button class="btn-main" id="dlBtn" onclick="saveAsPDF()">生成并下载 PDF 文件</button>
+    </div>
+
+    <div class="preview-title">预览 (1:1 物理毫米反映)</div>
+    <div class="preview-container">
+        <div id="paper-preview" class="landscape">今天休息</div>
+    </div>
+</div>
+
+<script>
+    let isBold = false;
+
+    function updateSizeDisplay() {
+        document.getElementById('fontSizeVal').innerText = document.getElementById('fontSizeRange').value;
+        updatePreview();
+    }
+
+    function updatePreview() {
+        const text = document.getElementById('textInput').value;
+        const preview = document.getElementById('paper-preview');
+        const size = document.getElementById('fontSizeRange').value;
+        const orient = document.getElementById('orientation').value;
+
+        preview.innerText = text;
+        // 预览缩放比例，模拟 A4 效果
+        preview.style.fontSize = (size * 0.35) + "px"; 
+        preview.style.fontWeight = isBold ? "bold" : "normal";
+        
+        if (orient === 'l') {
+            preview.classList.add('landscape');
+        } else {
+            preview.classList.remove('landscape');
+        }
+    }
+
+    function toggleBold() {
+        isBold = !isBold;
+        document.getElementById('boldToggle').innerText = isBold ? "加粗: 开" : "加粗: 关";
+        document.getElementById('boldToggle').classList.toggle('active');
+        updatePreview();
+    }
+
+    async function saveAsPDF() {
+        const btn = document.getElementById('dlBtn');
+        const preview = document.getElementById('paper-preview');
+        const orient = document.getElementById('orientation').value;
+        
+        btn.disabled = true;
+        btn.innerText = "超高清生成中 (需约3秒)...";
+
+        // 关键修复：提高采样倍数到 6，确保打印级清晰度
+        const canvas = await html2canvas(preview, { 
+            scale: 6, 
+            useCORS: true, 
+            logging: false, 
+            // 确保文字清晰，不启用抗锯齿导致模糊
+            onclone: (clonedDoc) => {
+                clonedDoc.getElementById('paper-preview').style.transform = 'scale(1)';
+            }
+        });
+        const imgData = canvas.toDataURL('image/png');
+
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({
+            orientation: orient,
+            unit: 'mm',
+            format: 'a4',
+            compress: true // 开启压缩，减小文件体积
+        });
+
+        const pdfWidth = pdf.internal.pageSize.getWidth();
+        const pdfHeight = pdf.internal.pageSize.getHeight();
+
+        // 将高清图填满整个 PDF 页面
+        pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+        pdf.save("打印文件.pdf");
+
+        btn.disabled = false;
+        btn.innerText = "生成并下载 PDF 文件";
+    }
+
+    // 初始化预览
+    updatePreview();
+</script>
+</body>
+</html>
